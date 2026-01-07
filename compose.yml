@@ -1,0 +1,11 @@
+services:
+  cvetrends-bot:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - cve_data:/app/data
+
+volumes:
+  cve_data:
