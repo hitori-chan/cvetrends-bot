@@ -1,13 +1,25 @@
 import os
 import logging
+from datetime import datetime, timezone, timedelta
 from telegram.ext import Application, ContextTypes
 from telegram.constants import ParseMode
 
-from config import RSS_FEED_URL, CHECK_INTERVAL, CVE_TRACKER_FILE, TELEGRAM_CHANNEL_ID
+from config import RSS_FEED_URL, CHECK_INTERVAL, CVE_TRACKER_FILE, TELEGRAM_CHANNEL_ID, CVE_MAX_AGE_DAYS
 from cve_tracker import CVETracker
 from rss_parser import CVERSSParser
 
 logger = logging.getLogger(__name__)
+
+
+def is_cve_too_old(published_date: str) -> bool:
+    """Check if CVE is older than CVE_MAX_AGE_DAYS."""
+    try:
+        cve_date = datetime.fromisoformat(published_date.replace("Z", "+00:00"))
+        age_limit = datetime.now(timezone.utc) - timedelta(days=CVE_MAX_AGE_DAYS)
+        return cve_date < age_limit
+    except Exception as e:
+        logger.warning(f"Error parsing date {published_date}: {e}")
+        return False
 
 
 async def check_and_send_cves(context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -26,7 +38,16 @@ async def check_and_send_cves(context: ContextTypes.DEFAULT_TYPE) -> None:
                 logger.debug(f"Skipping already sent CVE: {cve_id}")
                 continue
 
-            message = await parser.format_message(cve_data)
+            # Fetch CVE data from MITRE to check age
+            mitre_data = await parser.fetch_cve_data(cve_id)
+
+            # Check if CVE is too old
+            if mitre_data.get("published") and is_cve_too_old(mitre_data["published"]):
+                logger.info(f"Skipping old CVE: {cve_id} (published: {mitre_data['published'].split('T')[0]})")
+                tracker.mark_sent(cve_id)
+                continue
+
+            message = parser.format_message_with_data(cve_data, mitre_data)
 
             try:
                 await context.bot.send_message(
@@ -74,6 +95,7 @@ def main() -> None:
 
     logger.info(f"Bot started. Checking RSS feed every {CHECK_INTERVAL} seconds...")
     logger.info(f"Sending CVEs to channel: {TELEGRAM_CHANNEL_ID}")
+    logger.info(f"CVE age filter: discarding CVEs older than {CVE_MAX_AGE_DAYS} days")
 
     # Run the bot
     app.run_polling()

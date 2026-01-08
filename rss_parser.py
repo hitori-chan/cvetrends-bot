@@ -144,16 +144,13 @@ class CVERSSParser:
 
         return description
 
-    async def format_message(self, cve_data: Dict[str, Any]) -> str:
-        """Format CVE data into Telegram message."""
+    def format_message_with_data(self, cve_data: Dict[str, Any], mitre_data: Dict[str, Any]) -> str:
+        """Format CVE data into Telegram message with pre-fetched MITRE data."""
         cve_id = cve_data["cve_id"]
         link = cve_data.get("link", "")
 
         # Build message parts
         msg_parts = [f'<b><a href="{link}">{cve_id}</a></b>' if link else f"<b>{cve_id}</b>"]
-
-        # Fetch CVE data from MITRE API
-        mitre_data = await self.fetch_cve_data(cve_id)
 
         if mitre_data.get("cvss"):
             msg_parts.append(f"\nCVSS: <b>{mitre_data['cvss']}</b>")
@@ -167,3 +164,8 @@ class CVERSSParser:
             msg_parts.append(f"\n{description}")
 
         return "".join(msg_parts)
+
+    async def format_message(self, cve_data: Dict[str, Any]) -> str:
+        """Format CVE data into Telegram message."""
+        mitre_data = await self.fetch_cve_data(cve_data["cve_id"])
+        return self.format_message_with_data(cve_data, mitre_data)
